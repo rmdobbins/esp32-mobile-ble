@@ -45,6 +45,19 @@ Future<void> settle(WidgetTester t) async {
   }
 }
 
+/// Follows the real lifecycle order, which newer Flutter asserts.
+void background(WidgetTester t) {
+  for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+    t.binding.handleAppLifecycleStateChanged(s);
+  }
+}
+
+void foreground(WidgetTester t) {
+  for (final s in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+    t.binding.handleAppLifecycleStateChanged(s);
+  }
+}
+
 /// Unmount first so screens cancel their scan timers, then dispose.
 Future<void> finish(WidgetTester t) async {
   await t.pumpWidget(const SizedBox());
@@ -62,7 +75,7 @@ void main() {
     readiness.changesController.add(null);
     await settle(t);
     expect(transport.connectCount, 1);
-    expect(find.text('Connected to ESP32BLE-0001'), findsOneWidget);
+    expect(find.text('Sensors'), findsOneWidget);
     await finish(t);
   });
 
@@ -94,7 +107,7 @@ void main() {
     await settle(t);
     await t.tap(find.text('ESP32BLE-0001'));
     await settle(t);
-    expect(find.text('Connected to ESP32BLE-0001'), findsOneWidget);
+    expect(find.text('Sensors'), findsOneWidget);
     expect(store.device!.deviceId, deviceIdHex);
     await finish(t);
   });
@@ -173,7 +186,7 @@ void main() {
     transport.willConnect(FakeLink());
     await t.tap(find.text('Try now'));
     await settle(t);
-    expect(find.text('Connected to ESP32BLE-0001'), findsOneWidget);
+    expect(find.text('Sensors'), findsOneWidget);
     await finish(t);
   });
 
@@ -185,14 +198,12 @@ void main() {
       await settle(t);
       expect(app.manager.phase, ConnectionPhase.ready);
 
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      background(t);
       await settle(t);
       expect(app.manager.phase, ConnectionPhase.paused);
 
       transport.willConnect(FakeLink());
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      foreground(t);
       await settle(t);
       expect(app.manager.phase, ConnectionPhase.ready);
       // Launch attempt, Try now, then the resume after backgrounding.
@@ -202,8 +213,8 @@ void main() {
 
     testWidgets('foreground while Bluetooth is off does not start a connection', (t) async {
       await launch(t, initial: saved, ready: Readiness.bluetoothOff);
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      background(t);
+      foreground(t);
       await settle(t);
       expect(transport.connectCount, 0);
       await finish(t);
