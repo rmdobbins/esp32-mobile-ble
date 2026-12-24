@@ -1,6 +1,9 @@
 """Test the firmware over a real BLE connection from this computer.
 
 Usage: ble_check.py [seconds of telemetry, default 12]
+
+The board only serves a paired phone. Hold BOOT on the board for 3 seconds first, then enter
+the passkey from its serial log when Windows asks to pair.
 """
 import asyncio
 import json

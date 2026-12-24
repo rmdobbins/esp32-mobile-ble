@@ -3,6 +3,7 @@
 #include <string.h>
 #include "device_state.h"
 #include "golden_vectors.h"
+#include "pairing_policy.h"
 #include "simulator.h"
 #include "unity.h"
 
@@ -198,6 +199,73 @@ static void test_simulator(void)
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 60.0f, simulator_read(1, 15000));
 }
 
+static void test_pairing_window(void)
+{
+    pairing_policy_t p;
+    pairing_policy_init(&p);
+    TEST_ASSERT_FALSE(pairing_policy_is_open(&p, 0));
+
+    pairing_policy_open(&p, 1000);
+    TEST_ASSERT_TRUE(pairing_policy_is_open(&p, 1000));
+    TEST_ASSERT_TRUE(pairing_policy_is_open(&p, 1000 + PAIRING_WINDOW_MS - 1));
+    TEST_ASSERT_FALSE(pairing_policy_is_open(&p, 1000 + PAIRING_WINDOW_MS));
+    TEST_ASSERT_FALSE(pairing_policy_is_open(&p, 1000)); /* Stays closed. */
+
+    pairing_policy_open(&p, 5000);
+    pairing_policy_attempt_succeeded(&p);
+    TEST_ASSERT_FALSE(pairing_policy_is_open(&p, 5001));
+}
+
+static void test_pairing_failures(void)
+{
+    pairing_policy_t p;
+    pairing_policy_init(&p);
+    pairing_policy_attempt_failed(&p, 10); /* Closed: nothing to count. */
+    pairing_policy_open(&p, 100);
+    for (int i = 0; i < PAIRING_MAX_FAILURES - 1; i++) {
+        pairing_policy_attempt_failed(&p, 200);
+        TEST_ASSERT_TRUE(pairing_policy_is_open(&p, 200));
+    }
+    pairing_policy_attempt_failed(&p, 200);
+    TEST_ASSERT_FALSE(pairing_policy_is_open(&p, 200));
+
+    /* Opening again starts the count over. */
+    pairing_policy_open(&p, 300);
+    pairing_policy_attempt_failed(&p, 300);
+    pairing_policy_attempt_failed(&p, 300);
+    TEST_ASSERT_TRUE(pairing_policy_is_open(&p, 300));
+}
+
+static void test_passkey(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(0, pairing_passkey(0));
+    TEST_ASSERT_EQUAL_UINT32(999999, pairing_passkey(999999));
+    TEST_ASSERT_EQUAL_UINT32(0, pairing_passkey(1000000));
+    TEST_ASSERT_EQUAL_UINT32(967295, pairing_passkey(UINT32_MAX));
+    for (uint32_t r = 1; r < 5000000; r += 99991) {
+        TEST_ASSERT_LESS_THAN_UINT32(1000000, pairing_passkey(r));
+    }
+}
+
+static void test_hold_detector(void)
+{
+    hold_detector_t d;
+    hold_detector_init(&d);
+    TEST_ASSERT_FALSE(hold_detector_update(&d, false, 0, 3000));
+    TEST_ASSERT_FALSE(hold_detector_update(&d, true, 1000, 3000));
+    TEST_ASSERT_FALSE(hold_detector_update(&d, true, 3999, 3000));
+    TEST_ASSERT_TRUE(hold_detector_update(&d, true, 4000, 3000));
+    TEST_ASSERT_FALSE(hold_detector_update(&d, true, 9000, 3000)); /* Once per press. */
+
+    /* A short press, then release, never fires. */
+    TEST_ASSERT_FALSE(hold_detector_update(&d, false, 9100, 3000));
+    TEST_ASSERT_FALSE(hold_detector_update(&d, true, 9200, 3000));
+    TEST_ASSERT_FALSE(hold_detector_update(&d, false, 10000, 3000));
+    TEST_ASSERT_FALSE(hold_detector_update(&d, true, 10100, 3000));
+    TEST_ASSERT_FALSE(hold_detector_update(&d, true, 12000, 3000)); /* Restarted at 10100. */
+    TEST_ASSERT_TRUE(hold_detector_update(&d, true, 13100, 3000));
+}
+
 void app_main(void)
 {
     UNITY_BEGIN();
@@ -210,6 +278,10 @@ void app_main(void)
     RUN_TEST(test_hold_and_threshold);
     RUN_TEST(test_event_queue);
     RUN_TEST(test_simulator);
+    RUN_TEST(test_pairing_window);
+    RUN_TEST(test_pairing_failures);
+    RUN_TEST(test_passkey);
+    RUN_TEST(test_hold_detector);
     UNITY_END();
     printf("TESTS DONE\n");
 }

@@ -163,6 +163,8 @@ For this exploration, pairing means remembering one selected application device.
 
 Before connecting real actuators or handling sensitive data, design authenticated BLE pairing, encrypted access, ownership transfer, bond removal and physical recovery. Limiting connections to one does not prevent an unauthorized phone from connecting first.
 
+The prototype implements this in firmware 0.2.0 (see the Security section of the [BLE protocol](ble_protocol.md)): LE Secure Connections with a passkey the board prints, one saved owner, a pairing window that opens only at start-up without an owner or on a 3 second BOOT hold, and encrypted access to every characteristic. The app pairs on first connect, never retries a failed pairing in a loop, and removes the phone's bond on Forget. Production still needs a better way to show the passkey than a serial log (a label, display or out-of-band exchange), a way to stop an unpaired phone from occupying the one connection, and an independent security review.
+
 ## 6. Firmware implementation
 
 ### Components
@@ -289,7 +291,7 @@ esp32-mobile-ble/
 ### M5 — Future hardware and security
 
 - [ ] Select real sensors and replace simulation adapters.
-- [ ] Define production device ownership and secure association.
+- [ ] Define production device ownership and secure association. (Prototype pairing done; see section 5.4 for what production still needs.)
 - [ ] Select battery, regulator, charger/protection and fuel gauge.
 - [ ] Implement real battery telemetry.
 - [ ] Measure sleep, advertising and active power consumption.

@@ -2,6 +2,7 @@
  * copy the status snapshot, and wake the task. */
 #include <stdio.h>
 #include "ble_service.h"
+#include "boot_button.h"
 #include "device_state.h"
 #include "esp_check.h"
 #include "esp_log.h"
@@ -15,13 +16,14 @@
 #include "nimble/nimble_port.h"
 #include "nvs_flash.h"
 #include "output_led.h"
+#include "pairing_policy.h"
 
 #define SAMPLE_PERIOD_US 100000
 #define STATS_PERIOD_SAMPLES 100
 #define COMMAND_QUEUE_LEN 8
 
 static const char *TAG = "device";
-static const uint8_t firmware_version[3] = {0, 1, 0};
+static const uint8_t firmware_version[3] = {0, 2, 0};
 
 typedef struct {
     uint32_t session;
@@ -118,12 +120,31 @@ static void device_task(void *arg)
     uint32_t session = ble_service_session();
     uint32_t sent = 0, send_failures = 0;
     int64_t next_sample = esp_timer_get_time();
+    hold_detector_t button;
+    hold_detector_init(&button);
+    bool pairing_led = false;
 
     while (true) {
         int64_t wait_us = next_sample - esp_timer_get_time();
         if (wait_us > 0) {
             ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS((wait_us + 999) / 1000));
         }
+
+        /* Holding BOOT erases the owner and opens pairing, so a lost phone can be locked out. */
+        if (hold_detector_update(&button, boot_button_pressed(), (uint64_t)(esp_timer_get_time() / 1000),
+                                PAIRING_HOLD_MS)) {
+            ble_service_reset_owner();
+        }
+        bool pairing_open = ble_service_pairing_open();
+        if (pairing_open) {
+            output_led_pairing((esp_timer_get_time() / 500000) % 2 == 0);
+        } else if (pairing_led) {
+            xSemaphoreTake(device_lock, portMAX_DELAY);
+            bool output_on = device.state.flags & PROTO_FLAG_OUTPUT_ON;
+            xSemaphoreGive(device_lock);
+            output_led_set(output_on);
+        }
+        pairing_led = pairing_open;
 
         uint32_t current = ble_service_session();
         if (current != session) {
@@ -177,6 +198,7 @@ void app_main(void)
     ESP_ERROR_CHECK(nimble_port_init());
     identity_load(device_id);
     output_led_init();
+    boot_button_init();
 
     device_state_init(&device);
     device_lock = xSemaphoreCreateMutex();

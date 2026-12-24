@@ -7,6 +7,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
@@ -24,6 +25,10 @@ const _documentedAttErrors = {
   AttError.busy,
   AttError.eventsNotEnabled,
 };
+
+/// ATT errors the device returns when the link is not encrypted and
+/// authenticated: insufficient authentication and insufficient encryption.
+const _pairingAttErrors = {0x05, 0x0F};
 
 /// Maps a plugin exception to a [BleException]. [duringWrite] additionally
 /// recognizes the firmware's ATT write errors.
@@ -48,6 +53,10 @@ BleException mapFbpException(Object e, {bool duringWrite = false}) {
       }
     }
     if (text.contains('permission')) return const PermissionDeniedException();
+    if (e.platform == ErrorPlatform.android &&
+        _pairingAttErrors.contains(e.code)) {
+      return const PairingFailedException();
+    }
     if (duringWrite &&
         e.platform == ErrorPlatform.android &&
         _documentedAttErrors.contains(e.code)) {
@@ -122,7 +131,32 @@ class FbpTransport implements BleTransport {
   }
 
   @override
-  Future<BleLink> connect(String ref, {required Duration timeout}) async {
+  Future<void> removeBond(String ref) async {
+    if (!Platform.isAndroid) return;
+    await BluetoothDevice.fromId(ref).removeBond();
+  }
+
+  /// Pairs with the device if this phone has not yet. The device shows a
+  /// passkey and Android asks the user for it.
+  Future<void> _ensureBonded(
+      BluetoothDevice device, void Function()? onPairing) async {
+    if (!Platform.isAndroid) return;
+    final state = await device.bondState.first;
+    if (state == BluetoothBondState.bonded) return;
+    onPairing?.call();
+    try {
+      await device.createBond();
+    } catch (_) {
+      throw const PairingFailedException();
+    }
+  }
+
+  @override
+  Future<BleLink> connect(
+    String ref, {
+    required Duration timeout,
+    void Function()? onPairing,
+  }) async {
     await _ensureAdapterOn();
     final device = BluetoothDevice.fromId(ref);
     try {
@@ -133,6 +167,7 @@ class FbpTransport implements BleTransport {
       throw mapFbpException(e);
     }
     try {
+      await _ensureBonded(device, onPairing);
       final services = await device.discoverServices();
       final service = services
           .where((s) => s.uuid == Guid(serviceUuid))

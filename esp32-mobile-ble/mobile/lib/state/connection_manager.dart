@@ -16,6 +16,9 @@ enum ConnectionPhase {
   noDevice,
   scanning,
   connecting,
+
+  /// Waiting for the user to enter the passkey the device shows.
+  pairing,
   synchronizing,
   ready,
   reconnecting,
@@ -35,6 +38,9 @@ enum ConnectionError {
   deviceNotFound,
   connectionLost,
   connectionFailed,
+
+  /// The device refused this phone, or the user did not finish pairing.
+  pairingFailed,
 }
 
 enum CommandStatus {
@@ -231,6 +237,7 @@ class ConnectionManager extends ChangeNotifier {
   Future<void> cancel() async {
     if (_saved != null) return;
     if (_phase != ConnectionPhase.connecting &&
+        _phase != ConnectionPhase.pairing &&
         _phase != ConnectionPhase.synchronizing) {
       return;
     }
@@ -242,12 +249,14 @@ class ConnectionManager extends ChangeNotifier {
 
   /// Disconnects, cancels reconnection, clears the saved association.
   Future<void> forget() async {
+    final ref = _saved?.ref;
     _gen++;
     _paused = false;
     _wakeNow();
     await stopScan();
     await _teardownLink(disconnect: true);
     await store.clear();
+    if (ref != null) _removeBond(ref);
     _saved = null;
     _info = null;
     _status = null;
@@ -336,7 +345,13 @@ class ConnectionManager extends ChangeNotifier {
       _setPhase(ConnectionPhase.connecting);
       BleLink? link;
       try {
-        link = await transport.connect(ref, timeout: connectTimeout);
+        link = await transport.connect(
+          ref,
+          timeout: connectTimeout,
+          onPairing: () {
+            if (gen == _gen) _setPhase(ConnectionPhase.pairing);
+          },
+        );
         if (gen != _gen) {
           await _safeDisconnect(link);
           return;
@@ -353,6 +368,17 @@ class ConnectionManager extends ChangeNotifier {
         if (gen != _gen) return;
         await _teardownLink(disconnect: false);
         _error = ConnectionError.connectionLost;
+      } on PairingFailedException {
+        // Do not retry: every attempt makes the user enter a passkey, and the
+        // device closes pairing after a few failures. A saved pairing that no
+        // longer matches the device is removed so the next try starts fresh.
+        await _safeDisconnect(link);
+        if (gen != _gen) return;
+        await _teardownLink(disconnect: false);
+        _removeBond(ref);
+        _error = ConnectionError.pairingFailed;
+        _setPhase(ConnectionPhase.noDevice);
+        return;
       } on _Terminal catch (e) {
         await _safeDisconnect(link);
         if (gen != _gen) return;
@@ -494,6 +520,11 @@ class ConnectionManager extends ChangeNotifier {
     if (disconnect) await _safeDisconnect(link);
   }
 
+  /// Forgets this phone's pairing without waiting for it or failing on it.
+  void _removeBond(String ref) {
+    unawaited(transport.removeBond(ref).then((_) {}, onError: (_) {}));
+  }
+
   Future<void> _safeDisconnect(BleLink? link) async {
     try {
       await link?.disconnect();
@@ -550,6 +581,7 @@ class ConnectionManager extends ChangeNotifier {
         ServiceNotFoundException() => ConnectionError.incompatibleProtocol,
         UnsupportedVersionException() => ConnectionError.incompatibleProtocol,
         LinkLostException() => ConnectionError.connectionLost,
+        PairingFailedException() => ConnectionError.pairingFailed,
         _ => ConnectionError.connectionFailed,
       };
 

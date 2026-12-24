@@ -1,5 +1,5 @@
 idf_component_register(SRCS "test_main.c" INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}"
-                       PRIV_REQUIRES unity ble_protocol device_state simulator)
+                       PRIV_REQUIRES unity ble_protocol device_state simulator pairing_policy)
 
 # Turn the shared golden vectors into C strings.
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)

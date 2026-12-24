@@ -2,7 +2,7 @@
 
 All multibyte values are little-endian. `f32` is IEEE 754 single precision. Every packet fits in 20 bytes, so the default ATT MTU of 23 is enough. Times are device uptime in milliseconds, which wraps after about 49.7 days.
 
-The link is unauthenticated and unencrypted. Use it only for demonstration data and harmless commands.
+From firmware 0.2.0 the link is encrypted and every characteristic needs a phone that has paired with the board. See [Security](#security). The packets themselves are unchanged.
 
 ## Service
 
@@ -18,6 +18,23 @@ UUID template: `3f62XXXX-6b49-4ef2-9367-6e3afd325c10`
 | 0005 | Commands | Write with response | 6 to 20 |
 
 The advertisement carries the service UUID. The scan response carries the name, `ESP32BLE-XXXX`, where `XXXX` is the first two bytes of the device ID in hex. The device accepts one connection and does not advertise while connected.
+
+## Security
+
+The board has one owner: the phone that last paired with it. Reading, writing and subscribing to every characteristic requires an encrypted link from a phone that proved a passkey. Advertising, the name and the service UUID stay public so the board can be found.
+
+| Item | Value |
+|---|---|
+| Pairing | LE Secure Connections only (no legacy pairing), bonding, passkey entry |
+| Board role | Display only: it generates a new random 6-digit passkey for every attempt and prints it in its serial log. The phone types it. |
+| Pairing window | Closed unless open. Opens for 5 minutes at start-up if there is no owner, and when BOOT is held for 3 seconds. Closes on success, after 3 failed attempts, or on expiry. Refused attempts are disconnected. |
+| Owner | One saved bond, kept across restarts. A new owner replaces the old one only by pairing successfully. |
+| Reset | Hold BOOT for 3 seconds: the board erases the owner, disconnects the phone and opens the pairing window. The light pulses blue while it is open. |
+| Unpaired connections | Dropped after 60 seconds if the link is not encrypted and authenticated. |
+
+A phone that is not paired gets ATT error `0x05` (insufficient authentication) or `0x0F` (insufficient encryption). The app treats these as "pairing needed" and never retries them in a loop.
+
+Known limits: a phone in range can still connect and hold the single connection until the 60 second timeout, so it can block the owner. The passkey is read from the serial log, so the owner needs physical access to the board. There is no over-the-air way to transfer or remove ownership; that needs the button.
 
 ## Device information
 

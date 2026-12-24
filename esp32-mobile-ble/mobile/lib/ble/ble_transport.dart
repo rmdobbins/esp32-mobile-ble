@@ -26,7 +26,20 @@ abstract interface class BleTransport {
   /// Connects and discovers the service and its five characteristics. Throws
   /// a [BleException] on failure, including [ServiceNotFoundException] if the
   /// peripheral lacks the service.
-  Future<BleLink> connect(String ref, {required Duration timeout});
+  ///
+  /// The device only serves a phone that has paired with it. If this phone is
+  /// not yet paired, [onPairing] is called and the connect waits while the
+  /// user enters the passkey. A refused or abandoned pairing throws
+  /// [PairingFailedException].
+  Future<BleLink> connect(
+    String ref, {
+    required Duration timeout,
+    void Function()? onPairing,
+  });
+
+  /// Removes this phone's saved pairing with the device (best effort; only
+  /// Android can do it from an app). Throws on failure.
+  Future<void> removeBond(String ref);
 }
 
 abstract interface class BleLink {
@@ -72,6 +85,12 @@ class ConnectTimeoutException extends BleException {
 
 class ServiceNotFoundException extends BleException {
   const ServiceNotFoundException() : super('device lacks the expected service');
+}
+
+/// The device did not accept this phone: pairing was refused, abandoned or
+/// failed, or the saved pairing no longer matches the device.
+class PairingFailedException extends BleException {
+  const PairingFailedException() : super('pairing failed');
 }
 
 class LinkLostException extends BleException {

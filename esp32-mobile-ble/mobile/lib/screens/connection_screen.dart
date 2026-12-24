@@ -19,6 +19,7 @@ class ConnectionScreen extends StatelessWidget {
 
     final status = switch (phase) {
       ConnectionPhase.connecting => 'Connecting to $name…',
+      ConnectionPhase.pairing => 'Pairing with $name',
       ConnectionPhase.synchronizing => 'Reading $name…',
       ConnectionPhase.reconnecting => 'Reconnecting to $name…',
       ConnectionPhase.paused => 'Paused',
@@ -26,6 +27,7 @@ class ConnectionScreen extends StatelessWidget {
       _ => '',
     };
     final busy = phase == ConnectionPhase.connecting ||
+        phase == ConnectionPhase.pairing ||
         phase == ConnectionPhase.synchronizing ||
         phase == ConnectionPhase.reconnecting;
 
@@ -42,6 +44,15 @@ class ConnectionScreen extends StatelessWidget {
                 const Icon(Icons.check_circle_outline, size: 64),
               const SizedBox(height: 16),
               Text(status, style: Theme.of(context).textTheme.titleLarge),
+              if (phase == ConnectionPhase.pairing) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'Enter the 6-digit passkey the board printed in its serial log '
+                  '(idf.py monitor) when Android asks for it. If Android does not ask, '
+                  'hold the BOOT button on the board for 3 seconds and try again.',
+                  textAlign: TextAlign.center,
+                ),
+              ],
               if (error != null && phase != ConnectionPhase.ready) ...[
                 const SizedBox(height: 8),
                 Text(error, textAlign: TextAlign.center),

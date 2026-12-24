@@ -20,3 +20,10 @@ void output_led_set(bool on)
     ESP_ERROR_CHECK_WITHOUT_ABORT(led_strip_set_pixel(strip, 0, level, level, level));
     ESP_ERROR_CHECK_WITHOUT_ABORT(led_strip_refresh(strip));
 }
+
+void output_led_pairing(bool on)
+{
+    uint32_t level = on ? 16 : 0;
+    ESP_ERROR_CHECK_WITHOUT_ABORT(led_strip_set_pixel(strip, 0, 0, 0, level));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(led_strip_refresh(strip));
+}

@@ -23,6 +23,13 @@ bool ble_service_connected(void);
 bool ble_service_telemetry_enabled(void);
 bool ble_service_events_enabled(void);
 
+/* True while a phone may pair. The board has one owner, saved across restarts. Pairing opens
+ * by itself at start-up if there is no owner. */
+bool ble_service_pairing_open(void);
+
+/* Erases the owner, disconnects the phone and opens pairing. Safe to call from any task. */
+void ble_service_reset_owner(void);
+
 /* Both return 0 if the packet was handed to the BLE stack. */
 int ble_service_send_telemetry(const uint8_t *data, size_t len);
 int ble_service_send_event(const uint8_t *data, size_t len);

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:esp32_ble_app/ble/ble_transport.dart';
@@ -431,6 +432,85 @@ void main() {
       await m.resume();
       expect(m.telemetry!.sequence, 180);
       expect(m.telemetry!.demoOutputOn, isTrue);
+    });
+  });
+
+  group('pairing', () {
+    test('a new phone shows the pairing phase while the passkey is entered', () async {
+      build();
+      final gate = Completer<void>();
+      transport.willPair(FakeLink(), gate);
+      await m.start();
+      m.startScan();
+      transport.scanController.add(phone);
+      await settle();
+      await m.select(m.discovered.single);
+      await settle();
+      expect(m.phase, ConnectionPhase.pairing);
+      expect(m.commandsEnabled, isFalse);
+
+      gate.complete();
+      await settle();
+      expect(m.phase, ConnectionPhase.ready);
+      expect(m.savedDevice?.ref, 'AA:BB');
+    });
+
+    test('cancel during pairing returns to discovery', () async {
+      build();
+      transport.willPair(FakeLink(), Completer<void>());
+      await m.start();
+      m.startScan();
+      transport.scanController.add(phone);
+      await settle();
+      await m.select(m.discovered.single);
+      await settle();
+      expect(m.phase, ConnectionPhase.pairing);
+
+      await m.cancel();
+      expect(m.phase, ConnectionPhase.noDevice);
+      expect(m.savedDevice, isNull);
+    });
+
+    test('refused pairing is reported, not retried, and clears a stale bond', () async {
+      build();
+      transport.willFail(const PairingFailedException());
+      await m.start();
+      m.startScan();
+      transport.scanController.add(phone);
+      await settle();
+      await m.select(m.discovered.single);
+      await settle();
+
+      expect(m.phase, ConnectionPhase.noDevice);
+      expect(m.error, ConnectionError.pairingFailed);
+      expect(m.savedDevice, isNull);
+      expect(transport.connectCount, 1);
+      expect(delay.requested, isEmpty);
+      expect(transport.removedBonds, ['AA:BB']);
+    });
+
+    test('a saved device the board no longer accepts stops reconnecting', () async {
+      build(initial: saved);
+      transport.willFail(const PairingFailedException());
+      await m.start();
+      await settle();
+
+      expect(m.phase, ConnectionPhase.noDevice);
+      expect(m.error, ConnectionError.pairingFailed);
+      expect(transport.connectCount, 1);
+      expect(delay.requested, isEmpty);
+      expect(transport.removedBonds, ['AA:BB']);
+    });
+
+    test('forget removes the pairing, even if removing it fails', () async {
+      build();
+      await associate();
+      transport.removeBondFails = true;
+      await m.forget();
+      await settle();
+      expect(transport.removedBonds, ['AA:BB']);
+      expect(m.phase, ConnectionPhase.noDevice);
+      expect(m.savedDevice, isNull);
     });
   });
 
