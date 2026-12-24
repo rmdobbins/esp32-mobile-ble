@@ -18,6 +18,8 @@ class HomeScreen extends StatelessWidget {
         switch (manager.phase) {
           case ConnectionPhase.noDevice || ConnectionPhase.scanning:
             return DeviceSelectionScreen(manager: manager);
+          case ConnectionPhase.pairing:
+            return ConnectionScreen(manager: manager);
           default:
             // Once a saved device has produced data, keep showing it (dimmed)
             // through reconnects instead of dropping back to a spinner.

@@ -37,6 +37,14 @@ void main() {
     expect(mapFbpException(android(0x81)), isA<UnknownBleException>()); // not a write
   });
 
+  test('insufficient authentication or encryption means pairing is needed', () {
+    expect(mapFbpException(android(0x05)), isA<PairingFailedException>());
+    expect(mapFbpException(android(0x0F)), isA<PairingFailedException>());
+    // On a write the same codes are not ones the firmware documents, but they
+    // still mean the phone is not paired.
+    expect(mapFbpException(android(0x05), duringWrite: true), isA<PairingFailedException>());
+  });
+
   test('unknown exceptions and existing BleExceptions are handled', () {
     expect(mapFbpException(StateError('x')), isA<UnknownBleException>());
     const e = LinkLostException();

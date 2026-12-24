@@ -108,6 +108,9 @@ class FakeTransport implements BleTransport {
   final List<FutureOr<BleLink> Function()> connects = [];
   final List<String> connectRefs = [];
   final scanController = StreamController<DiscoveredDevice>.broadcast();
+  final List<String> removedBonds = [];
+  bool removeBondFails = false;
+  void Function()? _onPairing;
 
   int get connectCount => connectRefs.length;
 
@@ -115,11 +118,30 @@ class FakeTransport implements BleTransport {
   void willFail([BleException e = const ConnectTimeoutException()]) =>
       connects.add(() => throw e);
 
+  /// The phone is not paired yet: connecting reports pairing, waits for
+  /// [gate] (the user typing the passkey), then succeeds.
+  void willPair(FakeLink link, Completer<void> gate) => connects.add(() async {
+        _onPairing?.call();
+        await gate.future;
+        return link;
+      });
+
   @override
   Stream<DiscoveredDevice> scan() => scanController.stream;
 
   @override
-  Future<BleLink> connect(String ref, {required Duration timeout}) async {
+  Future<void> removeBond(String ref) async {
+    removedBonds.add(ref);
+    if (removeBondFails) throw const UnknownBleException('cannot remove bond');
+  }
+
+  @override
+  Future<BleLink> connect(
+    String ref, {
+    required Duration timeout,
+    void Function()? onPairing,
+  }) async {
+    _onPairing = onPairing;
     connectRefs.add(ref);
     if (connects.isEmpty) throw const ConnectTimeoutException();
     return await connects.removeAt(0)();

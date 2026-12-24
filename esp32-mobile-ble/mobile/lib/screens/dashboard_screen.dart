@@ -145,6 +145,11 @@ class _StatusBanner extends StatelessWidget {
           scheme.surfaceContainerHighest,
           scheme.onSurface
         ),
+      ConnectionPhase.pairing => (
+          'Pairing required. Enter the passkey the board shows when Android asks.',
+          scheme.errorContainer,
+          scheme.onErrorContainer
+        ),
       _ => (
           'Not connected. Showing the last known values while reconnecting.',
           scheme.errorContainer,
