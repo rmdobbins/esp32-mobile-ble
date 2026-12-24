@@ -84,3 +84,9 @@ class AttWriteException extends BleException {
   @override
   String toString() => 'AttWriteException: 0x${attCode.toRadixString(16)}';
 }
+
+/// Any failure with no more specific meaning. After a command write this
+/// means the outcome is unknown.
+class UnknownBleException extends BleException {
+  const UnknownBleException(super.message);
+}
