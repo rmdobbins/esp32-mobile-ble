@@ -83,6 +83,7 @@ class ConnectionManager extends ChangeNotifier {
       Duration(seconds: 10),
     ],
     this.maxEvents = 100,
+    this.scanTimeout = const Duration(seconds: 30),
   })  : _delay = delay ?? Future<void>.delayed,
         _now = now ?? DateTime.now;
 
@@ -94,6 +95,9 @@ class ConnectionManager extends ChangeNotifier {
   /// Delays before successive retries. The last value repeats.
   final List<Duration> backoff;
   final int maxEvents;
+
+  /// Scanning stops by itself after this long, to spare the battery.
+  final Duration scanTimeout;
   final DelayFn _delay;
   final DateTime Function() _now;
 
@@ -102,6 +106,7 @@ class ConnectionManager extends ChangeNotifier {
   ConnectionPhase _phase = ConnectionPhase.noDevice;
   ConnectionError _error = ConnectionError.none;
   SavedDevice? _saved;
+  String? _targetName;
   DeviceInfo? _info;
   DeviceStatus? _status;
   Telemetry? _telemetry;
@@ -115,6 +120,10 @@ class ConnectionManager extends ChangeNotifier {
   ConnectionPhase get phase => _phase;
   ConnectionError get error => _error;
   SavedDevice? get savedDevice => _saved;
+
+  /// Name of the device being connected to. Set before anything is saved, so
+  /// the first connection can show who it is talking to.
+  String? get targetName => _targetName;
   DeviceInfo? get deviceInfo => _info;
 
   /// Power source and battery, from the last status read.
@@ -142,6 +151,7 @@ class ConnectionManager extends ChangeNotifier {
   StreamSubscription<Uint8List>? _telemetrySub;
   StreamSubscription<Uint8List>? _eventsSub;
   StreamSubscription<DiscoveredDevice>? _scanSub;
+  Timer? _scanTimer;
   Completer<void>? _wake;
   bool _paused = false;
   bool _disposed = false;
@@ -168,11 +178,14 @@ class ConnectionManager extends ChangeNotifier {
     }
   }
 
-  void startScan() {
+  /// Starts scanning for devices. Pass [clearError] false to keep showing the
+  /// error that sent the user back to discovery.
+  void startScan({bool clearError = true}) {
     if (_phase != ConnectionPhase.noDevice) return;
     _discovered.clear();
-    _error = ConnectionError.none;
+    if (clearError) _error = ConnectionError.none;
     _setPhase(ConnectionPhase.scanning);
+    _scanTimer = Timer(scanTimeout, stopScan);
     _scanSub = transport.scan().listen((d) {
       final i = _discovered.indexWhere((x) => x.ref == d.ref);
       if (i >= 0) {
@@ -184,15 +197,19 @@ class ConnectionManager extends ChangeNotifier {
     }, onError: (Object e) {
       _scanSub?.cancel();
       _scanSub = null;
+      _scanTimer?.cancel();
       _error = _map(e);
       _setPhase(ConnectionPhase.noDevice);
     });
   }
 
   Future<void> stopScan() async {
+    _scanTimer?.cancel();
+    _scanTimer = null;
     final sub = _scanSub;
     _scanSub = null;
-    await sub?.cancel();
+    // Events stop at once; nothing needs to wait for the cancel to finish.
+    sub?.cancel().ignore();
     if (_phase == ConnectionPhase.scanning) {
       _setPhase(ConnectionPhase.noDevice);
     }
@@ -207,6 +224,20 @@ class ConnectionManager extends ChangeNotifier {
     }
     await stopScan();
     _beginSession(device.ref, device.name);
+  }
+
+  /// Abandons a first connection attempt (nothing saved yet) and returns to
+  /// discovery. A saved device is left alone; use [forget] for that.
+  Future<void> cancel() async {
+    if (_saved != null) return;
+    if (_phase != ConnectionPhase.connecting &&
+        _phase != ConnectionPhase.synchronizing) {
+      return;
+    }
+    _gen++;
+    await _teardownLink(disconnect: true);
+    _error = ConnectionError.none;
+    _setPhase(ConnectionPhase.noDevice);
   }
 
   /// Disconnects, cancels reconnection, clears the saved association.
@@ -283,6 +314,7 @@ class ConnectionManager extends ChangeNotifier {
     _disposed = true;
     _gen++;
     _wakeNow();
+    _scanTimer?.cancel();
     _scanSub?.cancel();
     unawaited(_teardownLink(disconnect: true));
     super.dispose();
@@ -293,6 +325,8 @@ class ConnectionManager extends ChangeNotifier {
   void _beginSession(String ref, String name) {
     final gen = ++_gen;
     _paused = false;
+    _error = ConnectionError.none;
+    _targetName = name;
     unawaited(_runSession(gen, ref, name));
   }
 
@@ -451,8 +485,8 @@ class ConnectionManager extends ChangeNotifier {
     final t = _telemetrySub, e = _eventsSub;
     _telemetrySub = null;
     _eventsSub = null;
-    await t?.cancel();
-    await e?.cancel();
+    t?.cancel().ignore();
+    e?.cancel().ignore();
     for (final c in _pending.values) {
       c.completeError(const LinkLostException());
     }
